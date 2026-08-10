@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BioFace Camera</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <style>
+    body {
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      background:
+        radial-gradient(circle at top, #dcfce7 0%, #f8fafc 42%, #ffffff 100%);
+    }
+
+    .camera-box {
+      position: relative;
+      overflow: hidden;
+      border-radius: 32px;
+      background: #0f172a;
+      aspect-ratio: 4 / 3;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    .face-guide {
+      position: absolute;
+      width: 42%;
+      aspect-ratio: .78;
+      border: 3px solid rgba(74,222,128,.95);
+      border-radius: 50%;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%,-50%);
+      box-shadow:
+        0 0 0 9999px rgba(15,23,42,.25),
+        0 0 40px rgba(34,197,94,.35);
+      pointer-events: none;
+    }
+
+    .scan-line {
+      position: absolute;
+      left: 20%;
+      right: 20%;
+      height: 2px;
+      background: #4ade80;
+      box-shadow: 0 0 18px #4ade80;
+      animation: scan 2.2s infinite ease-in-out;
+      pointer-events: none;
+    }
+
+    @keyframes scan {
+      0%,100% { top: 25%; opacity: .25; }
+      50% { top: 75%; opacity: 1; }
+    }
+
+    .ring {
+      width: 22px;
+      height: 22px;
+      border: 3px solid #bbf7d0;
+      border-top-color: #16a34a;
+      border-radius: 50%;
+      animation: spin .8s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+
+<body class="min-h-screen text-slate-800">
+
+  <main class="max-w-4xl mx-auto p-4 sm:p-8">
+
+    <div class="bg-white rounded-[32px] shadow-2xl border border-slate-100 overflow-hidden">
+
+      <div class="p-5 sm:p-7 border-b border-slate-100 flex items-center justify-between gap-4">
+
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-green-600 text-white flex items-center justify-center">
+            <i data-lucide="scan-face"></i>
+          </div>
+
+          <div>
+            <h1 class="font-black text-xl">
+              Bio<span class="text-green-600">Face</span> Camera
+            </h1>
+
+            <p id="modeText" class="text-xs text-slate-500">
+              Menghubungkan kamera...
+            </p>
+          </div>
+        </div>
+
+        <span
+          id="cameraStatus"
+          class="px-3 py-2 rounded-full bg-amber-50 text-amber-700 text-xs font-bold"
+        >
+          Memuat...
+        </span>
+      </div>
+
+      <div class="p-4 sm:p-7">
+
+        <div class="camera-box">
+
+          <video
+            id="cameraVideo"
+            autoplay
+            muted
+            playsinline
+          ></video>
+
+          <div class="face-guide"></div>
+          <div class="scan-line"></div>
+
+          <div class="absolute top-4 left-4 right-4 flex justify-between gap-3">
+
+            <span class="px-3 py-2 rounded-full bg-black/45 text-white text-xs backdrop-blur">
+              <span
+                id="liveDot"
+                class="inline-block w-2 h-2 rounded-full bg-red-400 mr-1"
+              ></span>
+              Kamera
+            </span>
+
+            <span class="px-3 py-2 rounded-full bg-black/45 text-white text-xs backdrop-blur">
+              <span id="aiStatus">AI memuat...</span>
+            </span>
+          </div>
+
+        </div>
+
+        <div class="mt-5 p-4 rounded-2xl bg-green-50 border border-green-100">
+
+          <div class="flex gap-3">
+
+            <i data-lucide="info" class="w-5 h-5 text-green-600 flex-shrink-0"></i>
+
+            <div>
+              <p id="statusTitle" class="font-black text-green-800">
+                Menyiapkan kamera
+              </p>
+
+              <p id="statusText" class="text-sm text-green-700 mt-1">
+                Izinkan akses kamera jika Chromebook memintanya.
+              </p>
+            </div>
+
+          </div>
+
+        </div>
+
+        <div class="flex gap-3 mt-5">
+
+          <button
+            id="captureBtn"
+            onclick="captureFace()"
+            class="hidden flex-1 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black transition"
+          >
+            <i data-lucide="scan-face" class="inline w-5 h-5 mr-1"></i>
+            Ambil Wajah
+          </button>
+
+          <button
+            onclick="closeCamera()"
+            class="px-6 py-4 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black transition"
+          >
+            Tutup
+          </button>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  </main>
+
+<script>
+"use strict";
+
+const params = new URLSearchParams(window.location.search);
+
+const mode =
+  params.get("mode") === "register"
+    ? "register"
+    : "attendance";
+
+const channel =
+  params.get("channel") || "";
+
+const state = {
+  stream: null,
+  modelsLoaded: false,
+  scanning: false,
+  sentDescriptor: false,
+  captureRequested: false,
+  scanTimer: null
+};
+
+function postToParent(type, payload) {
+
+  if (!window.opener || !channel) {
+    return;
+  }
+
+  window.opener.postMessage(
+    Object.assign(
+      {
+        source: "BIOFACE_CAMERA",
+        type: type,
+        mode: mode,
+        channel: channel
+      },
+      payload || {}
+    ),
+    "*"
+  );
+}
+
+function setStatus(title, text, tone = "green") {
+
+  const titleEl =
+    document.getElementById("statusTitle");
+
+  const textEl =
+    document.getElementById("statusText");
+
+  const badge =
+    document.getElementById("cameraStatus");
+
+  if (titleEl) {
+    titleEl.textContent = title;
+  }
+
+  if (textEl) {
+    textEl.textContent = text;
+  }
+
+  if (badge) {
+
+    badge.textContent =
+      tone === "red"
+        ? "Error"
+        : tone === "amber"
+          ? "Menunggu"
+          : "Aktif";
+
+    badge.className =
+      "px-3 py-2 rounded-full text-xs font-bold " +
+      (
+        tone === "red"
+          ? "bg-red-50 text-red-700"
+          : tone === "amber"
+            ? "bg-amber-50 text-amber-700"
+            : "bg-green-50 text-green-700"
+      );
+  }
+}
+
+function cameraErrorMessage(error) {
+
+  const name =
+    error && error.name
+      ? error.name
+      : "";
+
+  switch (name) {
+
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+      return "Akses kamera ditolak. Klik ikon kamera di address bar Chrome, pilih Izinkan, lalu muat ulang tab kamera.";
+
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+      return "Kamera Chromebook tidak ditemukan. Pastikan kamera tersedia.";
+
+    case "NotReadableError":
+    case "TrackStartError":
+      return "Kamera sedang digunakan aplikasi lain. Tutup Camera, Meet, Zoom, atau tab lain yang memakai kamera.";
+
+    case "SecurityError":
+      return "Halaman kamera harus menggunakan HTTPS.";
+
+    case "OverconstrainedError":
+      return "Pengaturan kamera tidak didukung. Kamera akan dicoba dengan mode umum.";
+
+    default:
+      return "Kamera tidak dapat dibuka. Periksa izin kamera Chromebook.";
+  }
+}
+
+async function loadModels() {
+
+  const status =
+    document.getElementById("aiStatus");
+
+  try {
+
+    const MODEL_URL =
+      "https://justadudewhohacks.github.io/face-api.js/models";
+
+    await Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+    ]);
+
+    state.modelsLoaded = true;
+
+    if (status) {
+      status.textContent = "AI siap";
+    }
+
+  } catch (error) {
+
+    console.error(error);
+
+    state.modelsLoaded = false;
+
+    if (status) {
+      status.textContent = "AI gagal";
+    }
+
+    postToParent(
+      "CAMERA_ERROR",
+      {
+        message:
+          "Model AI kamera gagal dimuat. Periksa koneksi internet Chromebook."
+      }
+    );
+
+    setStatus(
+      "AI gagal dimuat",
+      "Periksa koneksi internet kemudian muat ulang.",
+      "red"
+    );
+  }
+}
+
+async function openCamera() {
+
+  if (!window.isSecureContext) {
+
+    throw new Error(
+      "Halaman kamera bukan HTTPS. Gunakan GitHub Pages atau hosting HTTPS."
+    );
+  }
+
+  if (
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.getUserMedia !== "function"
+  ) {
+
+    throw new Error(
+      "Browser tidak mendukung akses kamera."
+    );
+  }
+
+  let stream;
+
+  try {
+
+    stream =
+      await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: {
+            ideal: "user"
+          },
+          width: {
+            ideal: 1280
+          },
+          height: {
+            ideal: 720
+          }
+        }
+      });
+
+  } catch (firstError) {
+
+    console.warn(
+      "Primary camera request failed:",
+      firstError
+    );
+
+    stream =
+      await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: true
+      });
+  }
+
+  state.stream = stream;
+
+  const video =
+    document.getElementById("cameraVideo");
+
+  video.srcObject = stream;
+
+  await video.play();
+
+  const track =
+    stream.getVideoTracks()[0];
+
+  if (!track || track.readyState !== "live") {
+    throw new Error(
+      "Kamera terhubung tetapi stream tidak aktif."
+    );
+  }
+
+  document
+    .getElementById("liveDot")
+    .classList.remove("bg-red-400");
+
+  document
+    .getElementById("liveDot")
+    .classList.add("bg-green-400");
+
+  setStatus(
+    "Kamera aktif",
+    mode === "register"
+      ? "Posisikan wajah di tengah, lalu klik Ambil Wajah."
+      : "Pencarian wajah otomatis sedang berjalan."
+  );
+
+  postToParent("CAMERA_READY");
+
+  if (mode === "register") {
+
+    document
+      .getElementById("captureBtn")
+      .classList.remove("hidden");
+
+  } else {
+
+    state.scanning = true;
+    startScanning();
+  }
+}
+
+async function detectFaceDescriptor() {
+
+  const video =
+    document.getElementById("cameraVideo");
+
+  if (
+    !video ||
+    video.readyState < 2 ||
+    video.videoWidth === 0
+  ) {
+    return null;
+  }
+
+  const detection =
+    await faceapi
+      .detectSingleFace(
+        video,
+        new faceapi.TinyFaceDetectorOptions({
+          inputSize: 320,
+          scoreThreshold: 0.5
+        })
+      )
+      .withFaceLandmarks()
+      .withFaceDescriptor();
+
+  if (!detection) {
+    return null;
+  }
+
+  return Array.from(
+    detection.descriptor
+  );
+}
+
+function startScanning() {
+
+  if (state.scanTimer) {
+    clearInterval(state.scanTimer);
+  }
+
+  state.scanTimer =
+    setInterval(
+      async function() {
+
+        if (
+          !state.scanning ||
+          state.sentDescriptor ||
+          !state.modelsLoaded
+        ) {
+          return;
+        }
+
+        try {
+
+          const descriptor =
+            await detectFaceDescriptor();
+
+          if (!descriptor) {
+
+            setStatus(
+              "Mencari wajah",
+              "Posisikan wajah di dalam oval."
+            );
+
+            return;
+          }
+
+          state.sentDescriptor = true;
+          state.scanning = false;
+
+          setStatus(
+            "Wajah ditemukan",
+            "Mengirim data ke BioFace..."
+          );
+
+          postToParent(
+            "FACE_DESCRIPTOR",
+            {
+              descriptor: descriptor
+            }
+          );
+
+        } catch (error) {
+
+          console.error(error);
+        }
+
+      },
+      1200
+    );
+}
+
+async function captureFace() {
+
+  if (!state.modelsLoaded) {
+
+    setStatus(
+      "AI belum siap",
+      "Tunggu model AI selesai dimuat.",
+      "amber"
+    );
+
+    return;
+  }
+
+  state.captureRequested = true;
+
+  setStatus(
+    "Mengambil wajah",
+    "Tetap diam sebentar..."
+  );
+
+  try {
+
+    const descriptor =
+      await detectFaceDescriptor();
+
+    if (!descriptor) {
+
+      state.captureRequested = false;
+
+      setStatus(
+        "Wajah belum terdeteksi",
+        "Pastikan wajah terlihat jelas dan berada di oval.",
+        "amber"
+      );
+
+      return;
+    }
+
+    state.captureRequested = false;
+    state.sentDescriptor = true;
+
+    setStatus(
+      "Wajah berhasil diambil",
+      "Mengirim data ke BioFace..."
+    );
+
+    postToParent(
+      "FACE_DESCRIPTOR",
+      {
+        descriptor: descriptor
+      }
+    );
+
+  } catch (error) {
+
+    console.error(error);
+
+    state.captureRequested = false;
+
+    setStatus(
+      "Gagal mengambil wajah",
+      error.message || "Silakan coba lagi.",
+      "red"
+    );
+
+    postToParent(
+      "CAMERA_ERROR",
+      {
+        message:
+          error.message ||
+          "Gagal mengambil data wajah."
+      }
+    );
+  }
+}
+
+function stopCamera() {
+
+  state.scanning = false;
+
+  if (state.scanTimer) {
+    clearInterval(state.scanTimer);
+    state.scanTimer = null;
+  }
+
+  if (state.stream) {
+
+    state.stream
+      .getTracks()
+      .forEach(function(track) {
+        track.stop();
+      });
+
+    state.stream = null;
+  }
+}
+
+function closeCamera() {
+
+  stopCamera();
+
+  postToParent("CAMERA_CLOSED");
+
+  setTimeout(function() {
+    window.close();
+  }, 100);
+}
+
+window.addEventListener(
+  "message",
+  async function(event) {
+
+    const message =
+      event && event.data;
+
+    if (
+      !message ||
+      typeof message !== "object" ||
+      message.source !== "BIOFACE_PARENT" ||
+      message.channel !== channel
+    ) {
+      return;
+    }
+
+    if (message.command === "CAPTURE_FACE") {
+
+      await captureFace();
+
+      return;
+    }
+
+    if (message.command === "ATTENDANCE_RESULT") {
+
+      state.scanning = false;
+
+      if (state.scanTimer) {
+        clearInterval(state.scanTimer);
+        state.scanTimer = null;
+      }
+
+      if (message.success) {
+
+        setStatus(
+          "Absensi berhasil",
+          message.data &&
+          message.data.nama
+            ? message.data.nama +
+              " • " +
+              (message.data.tipe || "")
+            : "Data berhasil dicatat."
+        );
+
+        setTimeout(
+          closeCamera,
+          1800
+        );
+
+      } else {
+
+        state.sentDescriptor = false;
+        state.scanning = true;
+
+        setStatus(
+          "Silakan coba lagi",
+          message.message ||
+          "Absensi belum dicatat.",
+          "amber"
+        );
+
+        startScanning();
+      }
+    }
+  }
+);
+
+window.addEventListener(
+  "beforeunload",
+  function() {
+    stopCamera();
+  }
+);
+
+document.addEventListener(
+  "DOMContentLoaded",
+  async function() {
+
+    if (window.lucide) {
+      lucide.createIcons();
+    }
+
+    document.getElementById("modeText").textContent =
+      mode === "register"
+        ? "Pendaftaran wajah"
+        : "Absensi otomatis";
+
+    if (!channel) {
+
+      setStatus(
+        "Link kamera tidak valid",
+        "Buka kamera melalui aplikasi BioFace.",
+        "red"
+      );
+
+      return;
+    }
+
+    await loadModels();
+
+    if (!state.modelsLoaded) {
+      return;
+    }
+
+    try {
+
+      await openCamera();
+
+    } catch (error) {
+
+      console.error(
+        "Camera error:",
+        error
+      );
+
+      const message =
+        cameraErrorMessage(error);
+
+      setStatus(
+        "Kamera tidak dapat dibuka",
+        message,
+        "red"
+      );
+
+      postToParent(
+        "CAMERA_ERROR",
+        {
+          message: message
+        }
+      );
+    }
+  }
+);
+</script>
+
+</body>
+</html>
