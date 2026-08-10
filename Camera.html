@@ -734,16 +734,18 @@ document.addEventListener(
         ? "Pendaftaran wajah"
         : "Absensi otomatis";
 
-    if (!channel) {
+document.addEventListener(
+  "DOMContentLoaded",
+  async function() {
 
-      setStatus(
-        "Link kamera tidak valid",
-        "Buka kamera melalui aplikasi BioFace.",
-        "red"
-      );
-
-      return;
+    if (window.lucide) {
+      lucide.createIcons();
     }
+
+    document.getElementById("modeText").textContent =
+      mode === "register"
+        ? "Pendaftaran wajah"
+        : "Absensi otomatis";
 
     await loadModels();
 
