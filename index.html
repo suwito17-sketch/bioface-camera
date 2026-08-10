@@ -2,25 +2,31 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
+
   <meta
     name="viewport"
     content="width=device-width, initial-scale=1.0"
   >
-  <title>BioFace Camera</title>
 
-  <meta
-    http-equiv="refresh"
-    content="0;url=Camera.html"
-  >
+  <title>BioFace Camera</title>
 </head>
 
 <body>
+
   <p>
-    Membuka kamera BioFace...
+    Membuka BioFace Camera...
   </p>
 
   <script>
-    window.location.replace("Camera.html");
+
+    const query =
+      window.location.search || "";
+
+    window.location.replace(
+      "Camera.html" + query
+    );
+
   </script>
+
 </body>
 </html>
